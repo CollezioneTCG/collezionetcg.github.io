@@ -208,7 +208,7 @@ function hasStd(c){return !!c[PO]}
 function setLabel(g,c){return c[2]+(c[4]&&g==='pk'?' · '+c[4]:'')}
 function tags(g,c){return (c[7]===2?`<span class="tag sealed">📦 Sigillato</span>`:'')+(c[5]?`<span class="tag var">${esc(c[5])}</span>`:'')+(c[3]?`<span class="tag">Versione ${c[3]}</span>`:'')}
 function itName(c){return c[6]?`<div class="meta">IT: ${esc(c[6])}</div>`:''}
-function defLang(g,c){return c[7]===1?'ja':g==='pk'?'it':'en'}
+function defLang(g,c){if(c[7]===1)return 'ja';let l=null;try{l=localStorage.getItem('tcg-cm-lang-'+g)}catch(e){}return l&&GAMES[g].langs.includes(l)?l:(g==='pk'?'it':'en')}
 function cmLink(g,id,l){return 'https://www.cardmarket.com/it/'+GAMES[g].slug+'/Products?idProduct='+id+(l?'&language='+LANGS[l].cm:'')}
 function pct(a,b){if(!a||!b)return null;return (a-b)/b*100}
 function deltaHTML(p,suffix){if(p==null)return '<span class="flat">—</span>';const c=p>0.5?'up':p<-0.5?'down':'flat';return `<span class="${c}">${p>0?'▲':p<0?'▼':'•'} ${Math.abs(p).toFixed(1).replace('.',',')}%${suffix||''}</span>`}
@@ -616,7 +616,7 @@ async function results(){
 }
 
 /* Scheda di una carta (per tutti, anche senza collezione) */
-function openCard(g,id){const c=DB[g].byId.get(id);S={mode:'card',g,id,h:hasStd(c)?0:1};drawCard()}
+function openCard(g,id){const c=DB[g].byId.get(id);S={mode:'card',g,id,h:hasStd(c)?0:1,l:defLang(g,c)};drawCard()}
 function drawCard(){
   const c=DB[S.g].byId.get(S.id),p=prices(c,S.h),own=coll.filter(x=>x.g===S.g&&x.id===S.id).reduce((s,x)=>s+x.q,0);
   showSheet(`${bigImg(c,240)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[S.g].name} · ${esc(setLabel(S.g,c))}</span>${c[7]===1?'<span class="tag lang">Giapponese</span>':''}${tags(S.g,c)}</div>${itName(c)}
@@ -626,10 +626,12 @@ function drawCard(){
    <div id="cchart" class="chart"><label>Andamento del prezzo</label>${chart([p.d30||p.d7||p.now,p.d7||p.now,p.now])}</div>
    ${own?`<div class="note" style="margin-top:12px">📁 Ne hai ${own} in collezione.</div>`:''}
    <div style="margin-top:16px"><button class="btn full" onclick="openAdd('${S.g}',${S.id})">+ Aggiungi alla collezione</button></div>
-   <div style="margin-top:8px"><a class="btn ghost full" href="${cmLink(S.g,S.id)}" target="_blank" rel="noopener">Vedi su Cardmarket ↗</a></div>`);
+   <label>Lingua delle offerte su Cardmarket</label><div class="chips">${langChips(S.g,c,S.l,'cSetL')}</div>
+   <div style="margin-top:8px"><a class="btn ghost full" href="${cmLink(S.g,S.id,S.l)}" target="_blank" rel="noopener">Vedi su Cardmarket in ${LANGS[S.l].n.toLowerCase()} ↗</a></div>`);
   cardChart(S.g,S.id,S.h);
 }
 function cSetH(h){S.h=h;drawCard()}
+function cSetL(l){S.l=l;try{localStorage.setItem('tcg-cm-lang-'+S.g,l)}catch(e){}drawCard()}
 async function cardChart(g,id,h){
   const {dates,vals}=await seriesFor([{g,id,h,q:1,mp:null}]);
   const el=document.getElementById('cchart');if(!el||!S||S.id!==id||S.h!==h)return;
