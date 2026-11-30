@@ -39,6 +39,48 @@ def r2(x):
     return None if x in (None, 0) else round(x, 2)
 
 
+def cname(n):
+    n = (n or '').lower().replace('☆', ' goldstar ').replace('★', ' goldstar ').replace('gold star', 'goldstar')
+    return re.sub(r'[^a-z0-9]', '', n.replace('é', 'e'))
+
+
+def match_by_name(products, prod_map, exp_map, tsets):
+    """Per i prodotti che TCGdex non collega a Cardmarket: riconosce il set confrontando
+    i nomi delle carte e abbina le carte il cui nome è unico sia nel set Cardmarket sia in TCGdex."""
+    tcount = [collections.Counter(n for _, n in t['cards']) for t in tsets]
+    byexp = collections.defaultdict(list)
+    for p in products:
+        byexp[p['idExpansion']].append(p)
+    out = {}
+    for e, ps in byexp.items():
+        missing = [p for p in ps if p['idProduct'] not in prod_map]
+        if not missing:
+            continue
+        names = collections.Counter(cname(re.sub(r'\s*\[.*$', '', p['name'])) for p in ps)
+        size = sum(names.values())
+        best, bs = None, 0
+        for i, tc in enumerate(tcount):
+            inter = sum((names & tc).values())
+            score = inter / max(size, sum(tc.values()))
+            if score > bs:
+                best, bs = i, score
+        if bs < 0.5:
+            continue
+        t, tc = tsets[best], tcount[best]
+        local_of = {}
+        for local, n in t['cards']:
+            local_of[n] = local
+        if e not in exp_map:
+            exp_map[e] = [t['name'], t['kw']]
+        for p in missing:
+            n = cname(re.sub(r'\s*\[.*$', '', p['name']))
+            if names[n] == 1 and tc[n] == 1:
+                local = local_of[n]
+                num = local + ('/' + t['off'] if t['off'] and local.isdigit() else '')
+                out[p['idProduct']] = [t['name'], num, '', '', t['asia'], t['kw'], t['img'] + '/' + local]
+    return out
+
+
 def build_game(g, local_dir, tcgdex):
     gid, hk, _ = GAMES[g]
     products = fetch(f'{BASE}/productList/products_singles_{gid}.json', local_dir)['products']
@@ -63,6 +105,11 @@ def build_game(g, local_dir, tcgdex):
                 name, k = cnt.most_common(1)[0]
                 if k / sum(cnt.values()) >= 0.6:
                     exp_map[e] = [name, '']
+
+    if g == 'pk' and tcgdex and tcgdex.get('sets'):
+        name_matches = match_by_name(products, prod_map, exp_map, tcgdex['sets'])
+        prod_map.update(name_matches)
+        print(f'pk: {len(name_matches)} carte abbinate a TCGdex per nome')
 
     op_img = {}
     if g == 'op':

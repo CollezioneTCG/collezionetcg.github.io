@@ -10,16 +10,25 @@ import io, json, os, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
-URL = 'https://en.onepiece-cardgame.com/images/cardlist/card/{}.png'
+URLS = ['https://en.onepiece-cardgame.com/images/cardlist/card/{}.png',  # sito inglese
+        'https://www.onepiece-cardgame.com/images/cardlist/card/{}.png']  # sito giapponese, se manca su quello inglese
 WIDTH = 360
 
 
 def get(code, out_dir):
     dest = os.path.join(out_dir, code + '.webp')
     try:
-        req = urllib.request.Request(URL.format(code), headers={'User-Agent': 'collezione-tcg/1.0 (copia immagini anteprima)'})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
+        data, err = None, None
+        for u in URLS:
+            try:
+                req = urllib.request.Request(u.format(code), headers={'User-Agent': 'collezione-tcg/1.0 (copia immagini anteprima)'})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    data = r.read()
+                break
+            except Exception as e:
+                err = e
+        if data is None:
+            raise err
         im = Image.open(io.BytesIO(data)).convert('RGB')
         im = im.resize((WIDTH, round(im.height * WIDTH / im.width)), Image.LANCZOS)
         im.save(dest, 'WEBP', quality=78, method=6)

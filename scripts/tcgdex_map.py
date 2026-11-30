@@ -28,6 +28,16 @@ def sval(b, k):
     return m.group(1) if m else None
 
 
+def cname(n):
+    """Nome carta normalizzato per l'abbinamento (Gold Star = ☆)."""
+    n = (n or '').lower().replace('☆', ' goldstar ').replace('★', ' goldstar ').replace('gold star', 'goldstar')
+    n = n.replace('é', 'e')
+    return re.sub(r'[^a-z0-9]', '', n)
+
+
+SETS_OUT = {}
+
+
 def parse(root, asia):
     sets, exp, prod = {}, {}, {}
     for dp, _, fn in os.walk(root):
@@ -60,12 +70,16 @@ def parse(root, asia):
                 if cm:
                     exp[int(cm.group(1))] = [name, ' '.join(kw)]
     for base, info in sets.items():
+        names = []
         for f in os.listdir(base):
             if not f.endswith('.ts'):
                 continue
             t = open(os.path.join(base, f), encoding='utf-8').read()
             local = f[:-3]
             it = sval(block(t, 'name'), 'it')
+            en = sval(block(t, 'name'), 'en')
+            if en:
+                names.append([local, cname(en)])
             found = []
             vb = re.search(r'variants\s*:\s*\[(.*?)\n\t\]', t, re.S)
             if vb:
@@ -88,6 +102,9 @@ def parse(root, asia):
             for cid, extra in found:
                 prod.setdefault(cid, [info['name'], num, extra, it or '', 1 if asia else 0, info['kw'],
                                       info['img'] + '/' + local if info['img'] else ''])
+        if names and info['img']:
+            SETS_OUT[base] = {'name': info['name'], 'img': info['img'], 'kw': info['kw'], 'off': info['off'],
+                              'asia': 1 if asia else 0, 'cards': names}
     return exp, prod
 
 
@@ -101,7 +118,7 @@ def main(src, out):
                 exp.setdefault(k, v)
             for k, v in p.items():
                 prod.setdefault(k, v)
-    json.dump({'v': 3, 'exp': exp, 'prod': prod}, open(out, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    json.dump({'v': 4, 'exp': exp, 'prod': prod, 'sets': list(SETS_OUT.values())}, open(out, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'TCGdex: {len(exp)} espansioni, {len(prod)} carte collegate')
 
 
