@@ -81,11 +81,55 @@ def match_by_name(products, prod_map, exp_map, tsets):
     return out
 
 
+NON_EN = re.compile(r'Non-English|\(Japanese\)|Asia Region|Korean|Chinese', re.I)
+
+
+def expansion_languages(g, products, sealed):
+    """Capisce se un'espansione Cardmarket è inglese o asiatica.
+    Cardmarket scrive "(Non-English)" nel nome dei prodotti sigillati delle espansioni asiatiche
+    (es. "Two Legends Booster Box (Non-English)"), mentre quelli inglesi non hanno la scritta."""
+    tot, non = collections.Counter(), collections.Counter()
+    for p in sealed:
+        tot[p['idExpansion']] += 1
+        if NON_EN.search(p['name']):
+            non[p['idExpansion']] += 1
+    lang = {}
+    for e, n in tot.items():
+        lang[e] = 'asia' if non[e] * 2 >= n else 'en'
+    if g == 'op':
+        # Espansioni senza sigillati: per ogni set ci sono di solito due espansioni complete,
+        # una inglese e una asiatica. Se conosco la lingua di una, l'altra è l'opposto.
+        size = collections.Counter(p['idExpansion'] for p in products)
+        pref = collections.defaultdict(collections.Counter)
+        for p in products:
+            m = re.search(r'\(([A-Z]+\d*)-\d+\)', p['name'])
+            if m:
+                pref[p['idExpansion']][m.group(1)] += 1
+        byset = collections.defaultdict(list)
+        for e, c in pref.items():
+            byset[c.most_common(1)[0][0]].append(e)
+        for code, es in byset.items():
+            mx = max(size[e] for e in es)
+            full = [e for e in es if size[e] >= 0.8 * mx]
+            known = {lang[e] for e in full if e in lang}
+            for e in full:
+                if e not in lang and len(known) == 1 and len(full) == 2:
+                    lang[e] = 'en' if known == {'asia'} else 'asia'
+    print(f"{g}: espansioni inglesi {sum(v == 'en' for v in lang.values())}, asiatiche {sum(v == 'asia' for v in lang.values())}")
+    return lang
+
+
 def build_game(g, local_dir, tcgdex):
     gid, hk, _ = GAMES[g]
     products = fetch(f'{BASE}/productList/products_singles_{gid}.json', local_dir)['products']
     pg = fetch(f'{BASE}/priceGuide/price_guide_{gid}.json', local_dir)
     guide = {x['idProduct']: x for x in pg['priceGuides']}
+    try:
+        ns = fetch(f'{BASE}/productList/products_nonsingles_{gid}.json', local_dir)['products']
+    except Exception as e:
+        print('catalogo sigillati non disponibile:', e)
+        ns = []
+    lang_of = expansion_languages(g, products, ns)
     date = (pg.get('createdAt') or '')[:10]
 
     prod_map = {int(k): v for k, v in (tcgdex or {}).get('prod', {}).items()}
@@ -151,7 +195,7 @@ def build_game(g, local_dir, tcgdex):
             base = re.sub(r'\s*\[.*$', '', p['name']).strip().lower()
             if it and it.strip().lower() == base:
                 it = ''
-            jp = 1 if asia or JP.search(setn) else 0
+            jp = 1 if asia or JP.search(setn) or lang_of.get(p['idExpansion']) == 'asia' else 0
         else:
             m = re.search(r'\(([A-Z0-9]+-\d+)\)', p['name'])
             num = m.group(1) if m else ''
@@ -165,11 +209,12 @@ def build_game(g, local_dir, tcgdex):
                 setn, kw = f'Starter Deck ({code})', code + ' starter deck'
             else:
                 setn, kw = code or 'Altro', code
-            extra, it, jp = '', '', 0
+            extra, it = '', ''
+            jp = {'asia': 1, 'en': 3}.get(lang_of.get(p['idExpansion']), 0)
             img = op_img.get(p['idProduct'], '')
         rows.append([p['idProduct'], p['name'], setn, 0, num, extra, it, jp, kw, img] + n + (h if h[0] else []))
 
-    key = lambda r: (r[1], r[2], r[4], r[5])
+    key = lambda r: (r[1], r[2], r[4], r[5], r[7])  # versioni numerate a parte per lingua
     cnt = collections.Counter(key(r) for r in rows)
     seen = collections.Counter()
     for r in rows:
@@ -179,11 +224,6 @@ def build_game(g, local_dir, tcgdex):
             r[3] = seen[k]
     # Prodotti sigillati (box, buste, ETB...): stessi prezzi del listino, nomi dal catalogo "nonsingles"
     sealed = 0
-    try:
-        ns = fetch(f'{BASE}/productList/products_nonsingles_{gid}.json', local_dir)['products']
-    except Exception as e:
-        print('catalogo sigillati non disponibile:', e)
-        ns = []
     for p in sorted(ns, key=lambda p: p['idProduct']):
         q = guide.get(p['idProduct'])
         if not q:

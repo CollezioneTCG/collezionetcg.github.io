@@ -192,7 +192,7 @@ function load(g){
   if(LOADING[g])return LOADING[g];
   LOADING[g]=fetch('data/'+g+'.json').then(r=>r.json()).then(d=>{
     const byId=new Map();
-    d.cards.forEach(c=>{c.lc=' '+norm(c[1]+' '+c[2]+' '+c[4]+' '+c[6]+' '+c[8]+' '+(c[4].split('/')[0].replace(/^0+(?=\d)/,'')))+' ';byId.set(c[0],c)});
+    d.cards.forEach(c=>{c.lc=' '+norm(c[1]+' '+c[2]+' '+c[4]+' '+c[6]+' '+c[8]+' '+(c[7]===1?'giapponese japanese jp ':c[7]===3?'inglese english en ':'')+(c[4].split('/')[0].replace(/^0+(?=\d)/,'')))+' ';byId.set(c[0],c)});
     DB[g]={date:d.date,cards:d.cards,byId};return DB[g];
   });
   return LOADING[g];
@@ -208,7 +208,10 @@ function hasStd(c){return !!c[PO]}
 function setLabel(g,c){return c[2]+(c[4]&&g==='pk'?' · '+c[4]:'')}
 function tags(g,c){return (c[7]===2?`<span class="tag sealed">📦 Sigillato</span>`:'')+(c[5]?`<span class="tag var">${esc(c[5])}</span>`:'')+(c[3]?`<span class="tag">Versione ${c[3]}</span>`:'')}
 function itName(c){return c[6]?`<div class="meta">IT: ${esc(c[6])}</div>`:''}
-function defLang(g,c){if(c[7]===1)return 'ja';let l=null;try{l=localStorage.getItem('tcg-cm-lang-'+g)}catch(e){}return l&&GAMES[g].langs.includes(l)?l:(g==='pk'?'it':'en')}
+const mism=(c,l)=>(c[7]===1&&l!=='ja')||(c[7]===3&&l==='ja');
+function sibling(g,c,l){if(g!=='op'||!mism(c,l))return null;const want=l==='ja'?1:3;const s=DB[g].cards.filter(y=>y[7]===want&&y[1]===c[1]&&y[4]===c[4]&&y[3]===c[3]);return s.length===1?s[0]:null}
+function langTag(c){return c[7]===1?'<span class="tag lang">Giapponese</span>':c[7]===3?'<span class="tag lang">Inglese</span>':''}
+function defLang(g,c){if(c[7]===1||(c[7]===2&&/Non-English|Japanese/i.test(c[1])))return 'ja';if(c[7]===3)return 'en';let l=null;try{l=localStorage.getItem('tcg-cm-lang-'+g)}catch(e){}return l&&GAMES[g].langs.includes(l)?l:(g==='pk'?'it':'en')}
 function cmLink(g,id,l){return 'https://www.cardmarket.com/it/'+GAMES[g].slug+'/Products?idProduct='+id+(l?'&language='+LANGS[l].cm:'')}
 function pct(a,b){if(!a||!b)return null;return (a-b)/b*100}
 function deltaHTML(p,suffix){if(p==null)return '<span class="flat">—</span>';const c=p>0.5?'up':p<-0.5?'down':'flat';return `<span class="${c}">${p>0?'▲':p<0?'▼':'•'} ${Math.abs(p).toFixed(1).replace('.',',')}%${suffix||''}</span>`}
@@ -221,6 +224,21 @@ function renderFoot(){
   document.getElementById('foot').innerHTML=`Valori: Price Trend di Cardmarket, media di tutte le lingue e condizioni${d?' (aggiornato al '+d.date.split('-').reverse().join('/')+')':''}. Set, numeri e immagini delle carte Pokémon: TCGdex. Immagini Pokémon © Pokémon/Nintendo/Creatures/GAME FREAK. Immagini One Piece © Eiichiro Oda/Shueisha, Toei Animation, Bandai. Questo sito non è affiliato con Cardmarket.<br>${user?'La tua collezione è salvata online nel tuo account.':'Senza account la collezione resta solo su questo dispositivo: <a class="cm" href="#" onclick="openAcct();return false">accedi per salvarla online</a>.'}`;
 }
 
+/* Le carte salvate con una lingua diversa da quella del prodotto Cardmarket vengono spostate
+   sul prodotto giusto (es. One Piece: la versione inglese e quella giapponese sono prodotti separati). */
+function fixLangs(){
+  let fixed=0;
+  coll.forEach(x=>{
+    const db=DB[x.g];if(!db)return;const c=db.byId.get(x.id);if(!c)return;
+    const wrong=(c[7]===1&&x.l!=='ja')||(c[7]===3&&x.l==='ja');if(!wrong)return;
+    const want=x.l==='ja'?1:3;
+    const sib=x.g==='op'?db.cards.filter(y=>y[7]===want&&y[1]===c[1]&&y[4]===c[4]&&y[3]===c[3]):[];
+    if(sib.length===1){x.id=sib[0][0];fixed++}
+    else{x.l=c[7]===1?'ja':'en';fixed++}
+  });
+  if(fixed){save();setTimeout(()=>toast('Ho corretto la lingua di '+fixed+' cart'+(fixed===1?'a':'e')),300)}
+}
+
 /* ---------- COLLEZIONE ---------- */
 async function renderColl(){
   const v=document.getElementById('view');
@@ -229,6 +247,7 @@ async function renderColl(){
   const gs=[...new Set(coll.map(x=>x.g))];
   if(gs.some(g=>!DB[g])){v.innerHTML='<div class="loading">Carico i prezzi…</div>';await Promise.all(gs.map(load));if(tab!=='coll')return}
   coll.forEach(x=>{if(x.a&&!albName(x.a))delete x.a});
+  fixLangs();
   if(albF!=='all'&&albF!=='none'&&!albName(albF))albF='all';
   const inAlb=x=>albF==='all'||(albF==='none'?!x.a:x.a===albF);
   const usedL=[...new Set(coll.filter(inAlb).map(x=>x.l))];
@@ -407,7 +426,7 @@ function showSheet(html){document.getElementById('sheet').innerHTML='<button cla
 function closeSheet(){if(pendingMerge){const r=pendingMerge;pendingMerge=null;mergeInto(r);pushRemote().then(()=>{setSync('ok');render()})}document.getElementById('ov').classList.remove('show');document.getElementById('sheet').classList.remove('show');S=null}
 function priceGrid(c,h){const p=prices(c,h);return `<label>Valore di mercato Cardmarket</label><div class="note" style="margin-top:-2px">Media di tutte le lingue e condizioni</div><div class="pgrid"><div><small>Oggi</small><b>${eur(p.now)}</b></div><div><small>Media 7 gg</small><b>${eur(p.d7)}</b></div><div><small>Media 30 gg</small><b>${eur(p.d30)}</b></div></div>`}
 function langChips(g,c,sel,fn){
-  return GAMES[g].langs.map(l=>{const dis=c[7]===1&&l!=='ja';return `<button class="chip${sel===l?' on':''}" ${dis?'disabled':''} onclick="${fn}('${l}')">${LANGS[l].n}</button>`}).join('')
+  return GAMES[g].langs.map(l=>{const dis=mism(c,l)&&!sibling(g,c,l);return `<button class="chip${sel===l?' on':''}" ${dis?'disabled':''} onclick="${fn}('${l}')">${LANGS[l].n}</button>`}).join('')
 }
 function verChips(g,c,sel,fn){
   const o=[];if(hasStd(c))o.push([0,'Standard']);if(hasHolo(c))o.push([1,GAMES[g].hl]);
@@ -422,9 +441,9 @@ function openAdd(g,id){
 }
 function drawAdd(){
   const c=DB[S.g].byId.get(S.id);
-  showSheet(`${bigImg(c,150)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[S.g].name} · ${esc(setLabel(S.g,c))}</span>${tags(S.g,c)}</div>${itName(c)}
+  showSheet(`${bigImg(c,150)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[S.g].name} · ${esc(setLabel(S.g,c))}</span>${langTag(c)}${tags(S.g,c)}</div>${itName(c)}
    <label>Lingua</label><div class="chips">${langChips(S.g,c,S.l,'aSetL')}</div>
-   ${c[7]===1?'<div class="note" style="margin-top:-6px">Questa carta esiste solo in versione giapponese.</div>':''}
+   ${c[7]===1?'<div class="note" style="margin-top:-6px">Questo è il prodotto giapponese/asiatico: su Cardmarket la versione inglese è un prodotto separato (cercala con la parola "inglese").</div>':c[7]===3?'<div class="note" style="margin-top:-6px">Questo è il prodotto inglese: su Cardmarket la versione giapponese è un prodotto separato (cercala con la parola "giapponese").</div>':''}
    <label>Versione</label><div class="chips">${verChips(S.g,c,S.h,'aSetH')}</div>
    ${priceGrid(c,S.h)}
    <div class="row"><span>Quantità</span><div class="qty lg"><button onclick="aQ(-1)" aria-label="Meno">−</button><span>${S.q}</span><button onclick="aQ(1)" aria-label="Più">+</button></div></div>
@@ -432,7 +451,7 @@ function drawAdd(){
    <label>Prezzo pagato per copia (facoltativo)</label><input id="app" class="search" type="text" inputmode="decimal" placeholder="Es. 25,00" value="${S.pp!=null?String(S.pp).replace('.',','):''}" oninput="S.pp=this.value">
    <div style="margin-top:16px"><button class="btn full" onclick="confirmAdd()">Aggiungi${S.a?' in “'+esc(albName(S.a))+'”':' alla collezione'}</button></div>`);
 }
-function aSetA(a){S.a=a;drawAdd()} function aSetL(l){S.l=l;drawAdd()} function aSetH(h){S.h=h;drawAdd()} function aQ(d){S.q=Math.max(1,S.q+d);drawAdd()}
+function aSetA(a){S.a=a;drawAdd()} function aSetL(l){const c=DB[S.g].byId.get(S.id),sb=sibling(S.g,c,l);if(sb){S.id=sb[0];S.h=hasStd(sb)?S.h:1}S.l=l;drawAdd()} function aSetH(h){S.h=h;drawAdd()} function aQ(d){S.q=Math.max(1,S.q+d);drawAdd()}
 function confirmAdd(){
   const ppn=S.pp!=null&&String(S.pp).trim()!==''?parseFloat(String(S.pp).replace(',','.')):null;
   if(ppn!=null&&(isNaN(ppn)||ppn<0)){toast('Prezzo pagato non valido');return}
@@ -446,7 +465,7 @@ function confirmAdd(){
 function openItem(i){S={mode:'item',i};drawItem()}
 function drawItem(){
   const x=coll[S.i],c=DB[x.g].byId.get(x.id),p=prices(c,x.h);
-  showSheet(`${bigImg(c,220)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[x.g].name} · ${esc(setLabel(x.g,c))}</span>${tags(x.g,c)}</div>${itName(c)}
+  showSheet(`${bigImg(c,220)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[x.g].name} · ${esc(setLabel(x.g,c))}</span>${langTag(c)}${tags(x.g,c)}</div>${itName(c)}
    <label>Lingua</label><div class="chips">${langChips(x.g,c,x.l,'iSetL')}</div>
    <label>Versione</label><div class="chips">${verChips(x.g,c,x.h,'iSetH')}</div>
    <label>Album</label><div class="chips">${albChips(x.a||null,'iSetA')}</div>
@@ -471,7 +490,7 @@ function merge(){ // unisce eventuali doppioni dopo una modifica
   if(j>=0){coll[j].q+=x.q;coll.splice(S.i,1);S.i=j>S.i?j-1:j}
 }
 function iSetA(a){if(a)coll[S.i].a=a;else delete coll[S.i].a;merge();save();drawItem();renderColl();if(a)toast('Spostata in “'+albName(a)+'”')}
-function iSetL(l){coll[S.i].l=l;merge();save();drawItem();renderColl()}
+function iSetL(l){const x=coll[S.i],sb=sibling(x.g,DB[x.g].byId.get(x.id),l);if(sb)x.id=sb[0];x.l=l;merge();save();drawItem();renderColl()}
 function iSetH(h){coll[S.i].h=h;merge();save();drawItem();renderColl()}
 function iQ(d){const x=coll[S.i];x.q+=d;if(x.q<=0){iRemove();return}save();drawItem();renderColl()}
 function setMP(){const v=document.getElementById('mp').value.replace(',','.');const n=parseFloat(v);if(isNaN(n)||n<0){toast('Inserisci un prezzo valido');return}coll[S.i].mp=Math.round(n*100)/100;save();drawItem();renderColl();toast('Prezzo salvato ✓')}
@@ -577,7 +596,7 @@ function cardRow(g,c){
   const n=prices(c,0),h=hasHolo(c)?prices(c,1):null,main=n.now?n:h;
   return `<div class="item click" onclick="openCard('${g}',${c[0]})"><div class="stripe ${g}"></div>
     <div class="mid">${thumb(c)}<div><div class="name">${esc(c[1])}</div>
-    <div class="meta"><span class="tag">${esc(setLabel(g,c))}</span>${c[7]===1?'<span class="tag lang">Giapponese</span>':''}${tags(g,c)}</div>${itName(c)}
+    <div class="meta"><span class="tag">${esc(setLabel(g,c))}</span>${langTag(c)}${tags(g,c)}</div>${itName(c)}
     ${n.now&&h?`<div class="meta">${GAMES[g].hl}: ${eur(h.now)}</div>`:''}</div></div>
     <div class="right"><div class="price">${eur(main.now)}</div><div class="sub">${deltaHTML(pct(main.now,main.d30),' 30 gg')}</div>
       <button class="plus" onclick="event.stopPropagation();openAdd('${g}',${c[0]})" aria-label="Aggiungi alla collezione">+</button></div></div>`;
@@ -619,7 +638,7 @@ async function results(){
 function openCard(g,id){const c=DB[g].byId.get(id);S={mode:'card',g,id,h:hasStd(c)?0:1,l:defLang(g,c)};drawCard()}
 function drawCard(){
   const c=DB[S.g].byId.get(S.id),p=prices(c,S.h),own=coll.filter(x=>x.g===S.g&&x.id===S.id).reduce((s,x)=>s+x.q,0);
-  showSheet(`${bigImg(c,240)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[S.g].name} · ${esc(setLabel(S.g,c))}</span>${c[7]===1?'<span class="tag lang">Giapponese</span>':''}${tags(S.g,c)}</div>${itName(c)}
+  showSheet(`${bigImg(c,240)}<h3>${esc(c[1])}</h3><div class="meta"><span class="tag">${GAMES[S.g].name} · ${esc(setLabel(S.g,c))}</span>${langTag(c)}${tags(S.g,c)}</div>${itName(c)}
    ${hasStd(c)&&hasHolo(c)?`<label>Versione</label><div class="chips">${verChips(S.g,c,S.h,'cSetH')}</div>`:''}
    ${priceGrid(c,S.h)}
    <div class="note">Variazione in 30 giorni: ${deltaHTML(pct(p.now,p.d30))}</div>
@@ -631,7 +650,7 @@ function drawCard(){
   cardChart(S.g,S.id,S.h);
 }
 function cSetH(h){S.h=h;drawCard()}
-function cSetL(l){S.l=l;try{localStorage.setItem('tcg-cm-lang-'+S.g,l)}catch(e){}drawCard()}
+function cSetL(l){const sb=sibling(S.g,DB[S.g].byId.get(S.id),l);if(sb){S.id=sb[0];if(!hasStd(sb))S.h=1}S.l=l;try{localStorage.setItem('tcg-cm-lang-'+S.g,l)}catch(e){}drawCard()}
 async function cardChart(g,id,h){
   const {dates,vals}=await seriesFor([{g,id,h,q:1,mp:null}]);
   const el=document.getElementById('cchart');if(!el||!S||S.id!==id||S.h!==h)return;
