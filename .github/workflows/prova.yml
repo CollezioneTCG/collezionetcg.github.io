@@ -1,0 +1,22 @@
+name: Prova (temporaneo)
+on: workflow_dispatch
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_18.json -o ns18.json
+          curl -s https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_6.json -o ns6.json
+          python3 - <<'PY'
+          import json,collections
+          ns=json.load(open('ns18.json'))['products']
+          print(list(ns[0].keys()))
+          by=collections.defaultdict(list)
+          for p in ns: by[p['idExpansion']].append(p['name'])
+          for e in [5744,5610,5481,5426,5229,5484,6233,6242,5975,5974,5367,6215,5303,5510,5587,5586]:
+              print(e, by.get(e,[])[:4])
+          ns6=json.load(open('ns6.json'))['products']
+          import re
+          print('pk names with Japanese:',sum('Japanese' in p['name'] or '(JP)' in p['name'] for p in ns6), [p['name'] for p in ns6 if 'Japanese' in p['name']][:5])
+          print('op names with Japanese:',sum('Japanese' in p['name'] or '(JP)' in p['name'] for p in ns), [p['name'] for p in ns if 'Japanese' in p['name']][:5])
+          PY
